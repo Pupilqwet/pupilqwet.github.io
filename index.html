@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Палітри</title>
+<meta name="claude:search" content="Генератор колірних палітр: п’ять кольорів на весь екран, закріплення вподобаних, режими гармонії (аналогічні, комплементарні, тріада, монохром), підбір палітри із завантаженого зображення (із фото беруться п’ять головних кольорів), копіювання HEX та експорт CSS-змінних. Схожий на Coolors.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bar:#ffffff; --bar-text:#17171a; --bar-line:#dcdce2; --accent:#17171a; --accent-text:#ffffff;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){--bar:#1b1b1f; --bar-text:#f2f2f5; --bar-line:#34343b; --accent:#f2f2f5; --accent-text:#1b1b1f;}
+}
+:root[data-theme="dark"]{--bar:#1b1b1f; --bar-text:#f2f2f5; --bar-line:#34343b; --accent:#f2f2f5; --accent-text:#1b1b1f;}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bar);color:var(--bar-text);font-family:"Golos Text",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--bar-line);background:var(--bar)}
+h1{font-size:18px;font-weight:700;margin:0;letter-spacing:-.01em}
+.modes{display:flex;gap:4px;flex-wrap:wrap}
+.modes button,.actions button{font:inherit;font-size:14px;border:1px solid var(--bar-line);background:transparent;color:var(--bar-text);padding:8px 12px;border-radius:8px;cursor:pointer}
+.modes button[aria-pressed="true"]{background:var(--bar-text);color:var(--bar);border-color:var(--bar-text)}
+.actions{display:flex;gap:8px}
+.actions .primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:500}
+button:focus-visible{outline:3px solid #2b6cff;outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+main{flex:1;display:flex;min-height:0}
+.sw{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;padding:20px 16px;transition:background-color .35s ease;min-width:0}
+.hex{font:inherit;font-size:clamp(18px,2.6vw,30px);font-weight:700;letter-spacing:.01em;background:none;border:0;color:inherit;text-align:left;padding:0;cursor:pointer;font-variant-numeric:tabular-nums}
+.hex:hover{text-decoration:underline}
+.meta{font-size:13px;opacity:.75}
+.lock{font:inherit;font-size:14px;background:transparent;color:inherit;border:1.5px solid currentColor;border-radius:8px;padding:8px 10px;cursor:pointer;align-self:flex-start}
+.lock[aria-pressed="true"]{background:currentColor}
+.lock[aria-pressed="true"] span{color:var(--bg)}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);background:var(--accent);color:var(--accent-text);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:5}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (max-width:700px){
+  main{flex-direction:column}
+  .sw{flex-direction:row;align-items:center;justify-content:space-between;padding:8px 16px}
+  .sw .info{display:flex;flex-direction:column;gap:2px}
+  .hex{font-size:20px}
+  .lock{align-self:center}
+}
+@media (min-width:701px){.sw .info{display:flex;flex-direction:column;gap:6px}}
+@media (prefers-reduced-motion:reduce){.sw,.toast{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Палітри</h1>
+  <div class="modes" id="modes" role="group" aria-label="Режим гармонії"></div>
+  <div class="actions">
+    <button id="img">З картинки</button>
+    <input type="file" id="file" accept="image/*" hidden>
+    <button id="undo" disabled>Назад</button>
+    <button id="css">Копіювати CSS</button>
+    <button id="gen" class="primary">Нова палітра</button>
+  </div>
+</header>
+<main id="sw" aria-live="polite"></main>
+<div class="toast" id="toast" role="status"></div>
+<script>
+(function(){
+  var MODES=[["random","Випадково"],["analog","Аналогічні"],["comp","Комплементарні"],["triad","Тріада"],["mono","Монохром"]];
+  var N=5, mode="random", colors=[], history=[];
+  var $=function(id){return document.getElementById(id)};
+  var rnd=function(a,b){return a+Math.random()*(b-a)};
+
+  function hsl2rgb(h,s,l){
+    h=((h%360)+360)%360; s/=100; l/=100;
+    var k=function(n){return (n+h/30)%12}, a=s*Math.min(l,1-l);
+    var f=function(n){return l-a*Math.max(-1,Math.min(k(n)-3,Math.min(9-k(n),1)))};
+    return [Math.round(f(0)*255),Math.round(f(8)*255),Math.round(f(4)*255)];
+  }
+  function hex(c){return "#"+hsl2rgb(c.h,c.s,c.l).map(function(v){return v.toString(16).padStart(2,"0")}).join("").toUpperCase()}
+  function lum(c){
+    var v=hsl2rgb(c.h,c.s,c.l).map(function(x){x/=255;return x<=.03928?x/12.92:Math.pow((x+.055)/1.055,2.4)});
+    return .2126*v[0]+.7152*v[1]+.0722*v[2];
+  }
+  function ink(c){return lum(c)>.19?"#111114":"#ffffff"}
+
+  function make(i,base){
+    var h,s=rnd(35,85),l=rnd(22,82);
+    if(mode==="random"){h=rnd(0,360);}
+    else if(mode==="analog"){h=base+(i-2)*rnd(18,30);}
+    else if(mode==="comp"){h=base+(i%2?180:0)+rnd(-10,10);l=rnd(25,85);}
+    else if(mode==="triad"){h=base+(i%3)*120+rnd(-8,8);}
+    else {h=base+rnd(-6,6);s=rnd(30,70);l=14+i*(68/(N-1));}
+    return {h:h,s:s,l:l,locked:false};
+  }
+  function generate(push){
+    if(push)history.push(JSON.stringify(colors));
+    var locked=colors.filter(function(c){return c.locked})[0];
+    var base=locked?locked.h:rnd(0,360);
+    var next=[];
+    for(var i=0;i<N;i++){next.push(colors[i]&&colors[i].locked?colors[i]:make(i,base));}
+    colors=next; render();
+  }
+
+  function render(){
+    var root=$("sw"); root.innerHTML="";
+    colors.forEach(function(c,i){
+      var fg=ink(c), el=document.createElement("div");
+      el.className="sw"; el.style.backgroundColor=hex(c); el.style.color=fg; el.style.setProperty("--bg",hex(c));
+      var info=document.createElement("div"); info.className="info";
+      var b=document.createElement("button"); b.className="hex"; b.textContent=hex(c); b.setAttribute("aria-label","Копіювати "+hex(c));
+      b.onclick=function(){copy(hex(c),"Скопійовано "+hex(c))};
+      var m=document.createElement("div"); m.className="meta";
+      var rgb=hsl2rgb(c.h,c.s,c.l); m.textContent="RGB "+rgb.join(", ");
+      info.appendChild(b); info.appendChild(m);
+      var lk=document.createElement("button"); lk.className="lock";
+      lk.setAttribute("aria-pressed",c.locked?"true":"false");
+      lk.innerHTML="<span>"+(c.locked?"Закріплено":"Закріпити")+"</span>";
+      lk.onclick=function(){c.locked=!c.locked;render()};
+      el.appendChild(info); el.appendChild(lk); root.appendChild(el);
+    });
+    $("undo").disabled=!history.length;
+  }
+
+  function toast(t){var e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(function(){e.classList.remove("on")},1600)}
+  function copy(text,msg){
+    function fallback(){
+      try{var a=document.createElement("textarea");a.value=text;a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();document.execCommand("copy");document.body.removeChild(a);toast(msg)}
+      catch(e){toast("Не вдалося скопіювати")}
+    }
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(function(){toast(msg)},fallback)}else fallback();
+  }
+
+  var mb=$("modes");
+  MODES.forEach(function(m){
+    var b=document.createElement("button"); b.textContent=m[1]; b.setAttribute("aria-pressed",m[0]===mode);
+    b.onclick=function(){mode=m[0];Array.prototype.forEach.call(mb.children,function(x){x.setAttribute("aria-pressed","false")});b.setAttribute("aria-pressed","true");generate(true)};
+    mb.appendChild(b);
+  });
+
+  $("gen").onclick=function(){generate(true)};
+  $("undo").onclick=function(){if(history.length){colors=JSON.parse(history.pop());render()}};
+  $("css").onclick=function(){
+    var t=":root {\n"+colors.map(function(c,i){return "  --color-"+(i+1)+": "+hex(c)+";"}).join("\n")+"\n}";
+    copy(t,"CSS-змінні скопійовано");
+  };
+  document.addEventListener("keydown",function(e){
+    if(e.code==="Space"&&e.target.tagName!=="BUTTON"){e.preventDefault();generate(true)}
+  });
+
+  function rgb2hsl(r,g,b){
+    r/=255;g/=255;b/=255;
+    var mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2,h=0,s=0,d=mx-mn;
+    if(d){
+      s=d/(1-Math.abs(2*l-1));
+      if(mx===r)h=((g-b)/d)%6;else if(mx===g)h=(b-r)/d+2;else h=(r-g)/d+4;
+      h*=60;if(h<0)h+=360;
+    }
+    return {h:h,s:s*100,l:l*100,locked:false};
+  }
+  function fromImage(file){
+    var fr=new FileReader();
+    fr.onerror=function(){toast("Не вдалося відкрити файл")};
+    fr.onload=function(){
+      var img=new Image();
+      img.onerror=function(){toast("Оберіть файл із зображенням")};
+      img.onload=function(){
+        var w=80,h=Math.max(1,Math.round(80*img.height/img.width));
+        var cv=document.createElement("canvas");cv.width=w;cv.height=h;
+        var cx=cv.getContext("2d");cx.drawImage(img,0,0,w,h);
+        var d=cx.getImageData(0,0,w,h).data,px=[];
+        for(var i=0;i<d.length;i+=4){if(d[i+3]>128)px.push([d[i],d[i+1],d[i+2]])}
+        if(px.length<N){toast("Зображення надто маленьке");return}
+        px.sort(function(a,b){return (a[0]+a[1]+a[2])-(b[0]+b[1]+b[2])});
+        var cen=[];for(var k=0;k<N;k++)cen.push(px[Math.floor((k+.5)*px.length/N)].slice());
+        for(var it=0;it<12;it++){
+          var sum=cen.map(function(){return [0,0,0,0]});
+          px.forEach(function(p){
+            var b=0,bd=1e9;
+            cen.forEach(function(c,j){var dd=(p[0]-c[0])*(p[0]-c[0])+(p[1]-c[1])*(p[1]-c[1])+(p[2]-c[2])*(p[2]-c[2]);if(dd<bd){bd=dd;b=j}});
+            var s=sum[b];s[0]+=p[0];s[1]+=p[1];s[2]+=p[2];s[3]++;
+          });
+          cen=cen.map(function(c,j){var s=sum[j];return s[3]?[s[0]/s[3],s[1]/s[3],s[2]/s[3]]:c});
+        }
+        history.push(JSON.stringify(colors));
+        colors=cen.map(function(c){return rgb2hsl(c[0],c[1],c[2])}).sort(function(a,b){return a.l-b.l});
+        render();toast("Палітру із зображення створено");
+      };
+      img.src=fr.result;
+    };
+    fr.readAsDataURL(file);
+  }
+  $("img").onclick=function(){$("file").click()};
+  $("file").onchange=function(e){var f=e.target.files[0];if(f)fromImage(f);e.target.value=""};
+
+  generate(false);
+})();
+</script>
+</body>
+</html>
